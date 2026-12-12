@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3
+
+- Use YouTube's native renderer to apply the configured row counts, following the YouTube Row Fixer approach.
+
+## 1.1.2
+
+- Balance partially filled video rows before full-width sections in customized Home and Subscriptions feeds.
+
 ## 1.1.1
 
 - Fix a toolbar popup sizing issue that could hide all settings below the tabs.

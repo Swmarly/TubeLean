@@ -15,7 +15,8 @@ const origin = 'https://www.youtube.com';
 const rowCards = Array.from({length:8},(_,i)=>`<ytd-rich-item-renderer class="layout-card"><ytd-rich-grid-media><a id="avatar-link">Avatar</a><a id="video-title">Video ${i}</a></ytd-rich-grid-media></ytd-rich-item-renderer>`).join('');
 const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</title>
   <style>.fixture-grid{display:block;width:700px;max-width:100%}.fixture-grid>#contents{display:flex;flex-wrap:wrap}
-    .layout-card{display:block;width:50%;height:30px} .layout-row-wrap{display:block}</style>
+    .layout-card{display:block;width:50%;height:30px} .layout-row-wrap{display:block}
+    .fixture-grid>#contents>ytd-rich-section-renderer{flex:0 0 100%}</style>
   <ytd-rich-section-renderer id="shell"><div id="content"><ytd-rich-shelf-renderer is-shorts>
     <h2>Vidéos courtes</h2><a href="/shorts/abcdefghijk">Short</a>
   </ytd-rich-shelf-renderer></div></ytd-rich-section-renderer>
@@ -206,7 +207,7 @@ if (liveLayout) {
       const grid = document.querySelector('ytd-rich-grid-renderer');
       const cards = [...(grid?.querySelectorAll('ytd-rich-item-renderer') ?? [])].map(x=>x.getBoundingClientRect()).filter(x=>x.width && x.height);
       return { firstRow:cards.filter(x=>x.top===cards[0]?.top).length,width:cards[0]?.width,total:cards.length,
-        rendered:grid?.querySelectorAll('ytd-rich-item-renderer').length,
+        rendered:grid?.querySelectorAll('ytd-rich-item-renderer').length, native:grid?.hasAttribute('data-tubelean-native-rows'),
         url:location.href,title:document.title };
     })()`);
     const baseline = await until(async () => {
@@ -217,15 +218,23 @@ if (liveLayout) {
     await popup.evaluate('chrome.storage.local.set({settings:{channelVideos:2,wideChannels:true}})');
     const enabled = await until(async () => {
       const result = await row();
-      return result.firstRow === 2 && result.width > baseline.width ? result : null;
+      return result.firstRow === 2 && result.width > baseline.width && result.native ? result : null;
     },'live channel two-column layout').catch(async error => {
-      console.error(await row(),await page.evaluate(`[...document.querySelectorAll('ytd-rich-grid-renderer')].map(x=>({
-        cards:x.querySelectorAll('ytd-rich-item-renderer').length, height:x.getBoundingClientRect().height,
-        data:x.data?.contents?.length, scroll:document.documentElement.scrollHeight
-      }))`));
+      console.error(await row(),await page.evaluate(`[...document.querySelectorAll('ytd-rich-grid-renderer')].map(x=>{
+        const controller = x.polymerController || x.inst || x;
+        return {cards:x.querySelectorAll('ytd-rich-item-renderer').length, height:x.getBoundingClientRect().height,
+          data:x.data?.contents?.length, scroll:document.documentElement.scrollHeight,
+          api:['refreshGridLayout','calcElementsPerRow','reflowContent'].map(key=>typeof controller[key]),
+          gridSettings:document.documentElement.getAttribute('data-tubelean-grid')};
+      })`));
       throw error;
     });
     console.log({baseline,enabled});
+    await page.navigate(origin + '/@veritasium/videos?view=0');
+    await until(async () => {
+      const result = await row();
+      return result.firstRow === 2 && result.native;
+    },'stored row preference applies on a fresh channel document');
     await popup.evaluate('chrome.storage.local.set({settings:{hideShorts:false,redirectShorts:false,channelShorts:3}})');
     await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules=>rules.length === 0)'),'redirect rules disabled for Shorts layout check');
     await page.navigate(origin + '/@veritasium/shorts');
@@ -387,6 +396,39 @@ if (liveLayout) {
       return rects.filter(x=>x.top===rects[0].top).length;
     })()`);
     await until(async () => (await firstRow()) === 4,'fixed four-column grid');
+    const nativePage = await pageFactory(true);
+    await nativePage.navigate(origin + '/');
+    await until(() => nativePage.evaluate('!!window.handlers'),'native fixture loaded');
+    await nativePage.evaluate(`(() => {
+      class NativeGrid extends HTMLElement {
+        calcElementsPerRow() { return 3; }
+        refreshGridLayout() {
+          this.elementsPerRow = this.calcElementsPerRow(310);
+          this.postsPerRow = 3;
+          if (this.id !== 'fixture-grid') return;
+          const contents = this.querySelector('#contents');
+          const count = this.elementsPerRow;
+          contents.innerHTML = '<ytd-rich-item-renderer class="layout-card"></ytd-rich-item-renderer>'.repeat(count * 2)
+            + '<ytd-rich-section-renderer id="fixture-section-break">Latest YouTube posts</ytd-rich-section-renderer>';
+          for (const card of contents.querySelectorAll('.layout-card')) card.style.width = 100 / count + '%';
+        }
+      }
+      customElements.define('ytd-rich-grid-renderer',NativeGrid);
+      document.querySelector('#fixture-grid').refreshGridLayout();
+    })()`);
+    await save({homeVideos:5,homePosts:2});
+    await until(() => nativePage.evaluate(`(() => {
+      const grid = document.querySelector('#fixture-grid');
+      const cards = [...grid.querySelectorAll('.layout-card')].map(x => x.getBoundingClientRect());
+      return grid.hasAttribute('data-tubelean-native-rows') && grid.postsPerRow === 2 &&
+        cards.length === 10 && cards.filter(x => x.top === cards[0].top).length === 5;
+    })()`),'native renderer builds two five-card rows before posts');
+    await save({enabled:false,homeVideos:5});
+    await until(() => nativePage.evaluate(`(() => {
+      const grid = document.querySelector('#fixture-grid');
+      return !grid.hasAttribute('data-tubelean-native-rows') && grid.elementsPerRow === 3 &&
+        grid.querySelectorAll('.layout-card').length === 6;
+    })()`),'native controller restored on disable');
     await save({homeVideos:4,homePosts:2,adaptiveRows:true,hideAvatars:true,fullTitles:true});
     await until(async () => (await firstRow()) === 3,'responsive three-column grid');
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.layout-card #avatar-link')).display"),'none');

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TubeLean",
-  "version": "1.1.1",
+  "version": "1.1.3",
   "description": "YouTube, without the overhead.",
   "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["https://www.youtube.com/*","https://m.youtube.com/*","https://youtube.com/*"],
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*","https://m.youtube.com/*","https://youtube.com/*"],
-      "js": ["src/player.js","src/channel-tabs.js"],
+      "js": ["src/player.js","src/channel-tabs.js","src/native-grid.js"],
       "run_at": "document_start",
       "world": "MAIN"
     },

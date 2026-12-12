@@ -88,6 +88,11 @@
     }
     root.toggleAttribute('data-tubelean-hide-shorts', active && settings.hideShorts);
     window.dispatchEvent(new Event('tubelean:shorts'));
+    const gridKeys = ['homeVideos','homePosts','homeShorts','channelVideos','channelShorts','adaptiveRows','hideShorts'];
+    if (active && (settings.adaptiveRows || gridKeys.slice(0,5).some(key => settings[key]))) {
+      root.setAttribute('data-tubelean-grid',JSON.stringify(Object.fromEntries(gridKeys.map(key => [key,settings[key]]))));
+    } else root.removeAttribute('data-tubelean-grid');
+    window.dispatchEvent(new Event('tubelean:grid'));
 
     if (active && settings.redirectShorts) {
       if (redirect()) {

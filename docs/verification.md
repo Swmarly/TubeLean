@@ -46,7 +46,12 @@ The default-settings comparison uses Chromium CDP `Performance.getMetrics` after
 
 The idle heap difference was about 325 KiB and the post-stress difference was about 322 KiB. The wall and task timings are noisy single samples. Renderer working set, extension process memory, OS CPU, observer and timer counts under CDP, extended playback retention and live infinite-scroll overhead remain unmeasured.
 
-The performance table is from 1.0.0, before the browser-level redirect rules. The current version requests local storage and declarative redirects on the three supported YouTube hosts. A worker updates the redirect rules on install and when the effective redirect preference changes. Chromium handles direct navigations without consulting the worker. The extension has no runtime dependencies, network APIs, MutationObservers, intervals or animation-frame loops. Shorts filtering uses one removable style element. Player retries use one cancellable timeout with bounded delays. Description expansion can schedule one delayed check.
+The performance table is from 1.0.0, before the browser-level redirect rules. The current version requests local storage and declarative redirects on the three supported YouTube hosts. A worker updates the redirect rules on install and when the effective redirect preference changes. Chromium handles direct navigations without consulting the worker. The extension has no runtime dependencies, network APIs, intervals or animation-frame loops. Shorts filtering uses one removable style element. Player retries use one cancellable timeout with bounded delays. Description expansion can schedule one delayed check.
+
+### Native grid in 1.1.3
+
+The native grid hook applies preferred counts during YouTube?s layout pass, including for post cards. The Chromium feed fixture checks that a renderer which initially produces six cards in two rows produces ten in two rows when configured for five columns. It also checks restoration on disable. A live desktop channel check confirmed the native hook changed the first row from three cards to two. The signed-in Home feed shown in the report was unavailable for live verification. YouTube still controls the recommendations supplied to a feed and can return fewer cards than a row can hold.
+
 
 ## Compatibility limits
 

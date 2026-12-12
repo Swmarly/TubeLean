@@ -3,12 +3,14 @@ const TubeLayout = (() => {
   const channel = 'ytd-browse[page-subtype="channels"]';
   const grid = 'ytd-rich-grid-renderer:not([is-shorts-grid])';
   const slot = 'ytd-rich-item-renderer:not([is-slim-media])';
+  const videoSlot = `${slot}:not([is-post]):not(:has(ytd-post-renderer,ytd-backstage-post-renderer))`;
+  const breakpoints = [[380,1,1],[640,2,2],[900,3,2],[1200,4,3]];
 
   function columns(scope, settings, videos, posts) {
     if (!videos && !posts) return '';
-    const root = scope + ' ' + grid;
+    const root = scope + ' ' + grid + ':not([data-tubelean-native-rows])';
     const container = root + ' > #contents';
-    const targets = videos ? [`${slot}:not([is-post]):not(:has(ytd-post-renderer,ytd-backstage-post-renderer))`] : [];
+    const targets = videos ? [videoSlot] : [];
     if (posts) targets.push(`${slot}:is([is-post],:has(ytd-post-renderer,ytd-backstage-post-renderer))`);
     const settingsCSS = [];
     if (videos) settingsCSS.push(`--tubelean-videos:${videos}`);
@@ -19,8 +21,8 @@ const TubeLayout = (() => {
     ].filter(Boolean).join(';');
     const normal = vars('var(--tubelean-videos)','var(--tubelean-posts)');
     const direct = targets.map(target => `${container} > ${target},${container} > ytd-rich-grid-row > #contents > ${target}`);
-    const size = property => `
-      --tubelean-card-width:calc(100% / var(${property}) - var(--ytd-rich-grid-item-margin,16px));
+    const size = count => `
+      --tubelean-card-width:calc(100% / ${count} - var(--ytd-rich-grid-item-margin,16px) - .02px);
       width:var(--tubelean-card-width)!important;max-width:none!important;min-width:0!important;
       flex:0 0 var(--tubelean-card-width)!important;
       margin-inline:calc(var(--ytd-rich-grid-item-margin,16px) / 2)!important`;
@@ -28,9 +30,9 @@ const TubeLayout = (() => {
       ${root}{${settingsCSS.join(';')};${normal};${settings.adaptiveRows ? 'container: tubelean-grid / inline-size' : ''}}
       ${container}{${normal}}
       ${videos ? `${container} > ytd-rich-grid-row,${container} > ytd-rich-grid-row > #contents{display:contents}` : ''}
-      ${videos ? direct[0] + '{' + size('--ytd-rich-grid-items-per-row') + '}' : ''}
-      ${posts ? direct.at(-1) + '{' + size('--ytd-rich-grid-posts-per-row') + '}' : ''}
-      ${settings.adaptiveRows ? [[1200,4,3],[900,3,2],[640,2,2],[380,1,1]].map(([width, v, p]) =>
+      ${videos ? direct[0] + '{' + size('var(--ytd-rich-grid-items-per-row)') + '}' : ''}
+      ${posts ? direct.at(-1) + '{' + size('var(--ytd-rich-grid-posts-per-row)') + '}' : ''}
+      ${settings.adaptiveRows ? breakpoints.toReversed().map(([width, v, p]) =>
         `@container tubelean-grid (max-width:${width}px){
           ${container}{${vars(`min(var(--tubelean-videos),${v})`,`min(var(--tubelean-posts),${p})`)}}
         }`).join('') : ''}`;
