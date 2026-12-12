@@ -23,6 +23,12 @@ Live checks in a fresh logged-out preview covered the reported @Swmarly Videos p
 
 The audit also opened logged-out Home, Subscriptions, History, Watch Later, Liked Videos, Explore and a watch page. The account-bound surfaces had no populated personal results or redirected, and the inspected watch page exposed no Shorts in its recommendations. Those observations do not validate populated variants. Notification menus, personal feed contents and playback-end variants still require signed-in or populated production testing. Fixtures cover known notification, playlist, related-video, mixed-grid and end-screen renderers.
 
+### Layout and popup in 1.1.0
+
+The unpacked extension changed Veritasium's live desktop Videos grid from three cards in the first row to two with the wide setting on. Card width changed from about 347 px to 632 px. On the live Shorts tab, changing the configured count from three to six reduced card width from about 337 px to 160 px. This check is reproducible with `node tests/browser.mjs --live-layout`.
+
+Chromium fixtures verified a four-column feed, responsive reductions to three and one columns, restoration when TubeLean is disabled, channel shelf settings, avatar and title styling, row setting persistence and the existing settings import/export flow. The desktop selectors depend on YouTube's markup. Personalized production feeds and the mobile layout are outside the live grid check.
+
 ## Performance
 
 The default-settings comparison uses Chromium CDP `Performance.getMetrics` after forced garbage collection in separate fresh profiles. The idle window is three seconds. The stress fixture makes 60 same-document URL changes while replacing batches of 60 Shorts cards, then removes the fixture container and collects garbage. These are fixture measurements from one run. They do not establish a live YouTube resource bound.

@@ -10,11 +10,16 @@
 </head>
 <body>
   <header>
-    <img src="../icons/32.png" width="28" height="28" alt="">
+    <img src="../icons/48.png" width="38" height="38" alt="">
     <div><h1>TubeLean</h1><p>YouTube, without the overhead.</p></div>
-    <input type="checkbox" role="switch" id="enabled" aria-label="Enable TubeLean" disabled>
+    <label class="power"><span id="power-label">Enabled</span><input type="checkbox" role="switch" id="enabled" aria-label="Enable TubeLean" disabled></label>
   </header>
-  <main id="sections" inert></main>
+  <nav aria-label="Settings categories">
+    <button type="button" aria-pressed="true" data-page="youtube">YouTube</button>
+    <button type="button" aria-pressed="false" data-page="player">Player</button>
+    <button type="button" aria-pressed="false" data-page="settings">Settings</button>
+  </nav>
+  <main id="sections" data-page="youtube" inert></main>
   <p id="status" role="status" hidden></p>
   <footer>
     <span id="version"></span>

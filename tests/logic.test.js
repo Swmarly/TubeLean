@@ -40,6 +40,9 @@ test('settings merges legacy versionless data and validates imports', () => {
   assert.equal(parsed.unknown,undefined);
   assert.equal(settings.read({speed:3}).speed,0);
   assert.equal(settings.read({wheelStep:12}).wheelStep,12);
+  assert.equal(settings.read({homeVideos:15,homePosts:6,homeShorts:12,channelVideos:15,channelShorts:15},true).homeShorts,12);
+  assert.equal(settings.read({homeVideos:16}).homeVideos,0);
+  assert.throws(() => settings.read({homePosts:7},true));
   for (const invalid of [null, [], {}, {version:2,enabled:true}, {volume:-2}, {enabled:'false'}]) {
     assert.throws(() => settings.read(invalid,true));
   }

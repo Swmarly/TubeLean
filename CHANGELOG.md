@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+- Fix a toolbar popup sizing issue that could hide all settings below the tabs.
+
+## 1.1.0
+
+- Add adjustable desktop feed and channel row counts, responsive density, wide channel grids, full video titles and avatar hiding.
+- Redesign the popup around YouTube, Player and Settings categories.
+
 ## 1.0.2
 
 - Hide channel Shorts tabs rendered as buttons on desktop and mobile, using the tab's destination from YouTube's channel data.

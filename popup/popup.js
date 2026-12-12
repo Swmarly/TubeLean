@@ -1,6 +1,7 @@
 (() => {
   const quality = TubeSettings.qualities.map(value => [value, value ? value + 'p' : 'Highest available']);
   const speeds = TubeSettings.speeds.map(value => [value, value ? value.toFixed(2) + '×' : 'YouTube default']);
+  const rowsFor = key => [[0,'Default'], ...Array.from({length:TubeSettings.rowLimits[key]}, (_,i) => [i + 1,String(i + 1)])];
   const sections = {
     Shorts: [
       ['hideShorts','Hide Shorts everywhere'],
@@ -34,17 +35,42 @@
       ['wheel','Scroll to adjust volume'], ['wheelStep','Volume increment (%)',[1,25,1]],
       ['cleanShare','Clean copied share links']
     ],
+    'Feed layout': [
+      ['homeVideos','Videos per row',rowsFor('homeVideos')],
+      ['homePosts','Posts per row',rowsFor('homePosts')],
+      ['homeShorts','Shorts per shelf row',rowsFor('homeShorts'),'Turn off hiding Shorts to use this setting.'],
+      ['adaptiveRows','Fit rows on narrow screens',null,'Reduces configured row counts when the feed gets narrow.'],
+      ['hideAvatars','Hide channel avatars on cards'],
+      ['fullTitles','Show full video titles']
+    ],
+    'Channel layout': [
+      ['channelVideos','Videos per row',rowsFor('channelVideos')],
+      ['channelShorts','Shorts per row',rowsFor('channelShorts'),'Turn off hiding Shorts to use this setting.'],
+      ['wideChannels','Widen channel grids']
+    ],
     Settings: [['theme','Theme',[['system','System'],['light','Light'],['dark','Dark']]]]
   };
+  const order = ['Shorts','Feed layout','Channel layout','Interface','Playback','Clean Player','Utilities','Settings'];
+  const playerSections = ['Playback','Clean Player','Utilities'];
+  const defaultOpen = ['Shorts','Feed layout','Playback','Settings'];
 
   const main = document.querySelector('main');
   const status = document.querySelector('#status');
+  const nav = [...document.querySelectorAll('nav button')];
+  const powerLabel = document.querySelector('#power-label');
   const controls = new Map([['enabled',document.querySelector('#enabled')]]);
   let state = TubeSettings.read();
   let collapsed = {};
   let renderVersion = 0;
   let saveQueue = Promise.resolve();
   document.querySelector('#version').textContent = 'v' + chrome.runtime.getManifest().version;
+  for (const button of nav) {
+    button.addEventListener('click', () => {
+      main.dataset.page = button.dataset.page;
+      main.scrollTop = 0;
+      for (const item of nav) item.setAttribute('aria-pressed',String(item === button));
+    });
+  }
 
   function message(text) {
     status.textContent = text;
@@ -59,19 +85,24 @@
   }
   function render() {
     document.documentElement.dataset.theme = state.theme;
+    powerLabel.textContent = state.enabled ? 'Enabled' : 'Paused';
     for (const [key, input] of controls) {
       if (input.type === 'checkbox') input.checked = state[key];
       else input.value = state[key];
     }
     for (const key of ['maxQuality','enforceQuality']) controls.get(key).disabled = !state.autoQuality;
     controls.get('wheelStep').disabled = !state.wheel;
+    controls.get('homeShorts').disabled = state.hideShorts;
+    controls.get('channelShorts').disabled = state.hideShorts;
   }
-  for (const [title, rows] of Object.entries(sections)) {
+  for (const title of order) {
+    const rows = sections[title];
     const details = document.createElement('details');
+    details.dataset.page = title === 'Settings' ? 'settings' : playerSections.includes(title) ? 'player' : 'youtube';
     const heading = document.createElement('summary');
     heading.textContent = title;
     details.append(heading);
-    details.open = title === 'Shorts';
+    details.open = defaultOpen.includes(title);
     for (const [key, name, values, hint] of rows) {
       const label = document.createElement('label');
       const text = document.createElement('span');
@@ -173,7 +204,7 @@
       const title = details.querySelector('summary').textContent;
       if (typeof collapsed[title] === 'boolean') details.open = collapsed[title];
       details.addEventListener('toggle', () => {
-        if (details.open === (collapsed[title] ?? (title === 'Shorts'))) return;
+        if (details.open === (collapsed[title] ?? defaultOpen.includes(title))) return;
         collapsed[title] = details.open;
         void chrome.storage.local.set({sections:collapsed}).catch(() => message('Could not save section layout.'));
       });

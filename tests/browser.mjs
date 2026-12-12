@@ -10,8 +10,12 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const chrome = process.env.TUBELEAN_CHROMIUM;
 assert(chrome, 'Set TUBELEAN_CHROMIUM to a Chromium or Chrome for Testing executable.');
 const live = process.argv.includes('--live');
+const liveLayout = process.argv.includes('--live-layout');
 const origin = 'https://www.youtube.com';
+const rowCards = Array.from({length:8},(_,i)=>`<ytd-rich-item-renderer class="layout-card"><ytd-rich-grid-media><a id="avatar-link">Avatar</a><a id="video-title">Video ${i}</a></ytd-rich-grid-media></ytd-rich-item-renderer>`).join('');
 const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</title>
+  <style>.fixture-grid{display:block;width:700px;max-width:100%}.fixture-grid>#contents{display:flex;flex-wrap:wrap}
+    .layout-card{display:block;width:50%;height:30px} .layout-row-wrap{display:block}</style>
   <ytd-rich-section-renderer id="shell"><div id="content"><ytd-rich-shelf-renderer is-shorts>
     <h2>Vidéos courtes</h2><a href="/shorts/abcdefghijk">Short</a>
   </ytd-rich-shelf-renderer></div></ytd-rich-section-renderer>
@@ -30,6 +34,14 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</
     <yt-tab-shape role="tab" tabindex="0" id="localized-tab" tab-title="Vidéos courtes">Vidéos courtes</yt-tab-shape>
     <yt-tab-shape role="tab" tabindex="0" id="videos-tab" tab-title="Vidéos">Vidéos</yt-tab-shape>
   </yt-tab-group-shape></ytd-browse>
+  <ytd-browse page-subtype="channels"><ytd-two-column-browse-results-renderer id="fixture-wide">
+    <div id="primary"><ytd-rich-grid-renderer></ytd-rich-grid-renderer>
+    <ytd-reel-shelf-renderer id="fixture-shelf"><div id="contents"><ytm-shorts-lockup-view-model-v2>Short</ytm-shorts-lockup-view-model-v2></div></ytd-reel-shelf-renderer>
+    </div></ytd-two-column-browse-results-renderer></ytd-browse>
+  <ytd-browse page-subtype="home"><ytd-rich-grid-renderer id="fixture-grid" class="fixture-grid"><div id="contents">
+  ${rowCards}
+  <ytd-rich-item-renderer id="fixture-post" is-post class="layout-card"></ytd-rich-item-renderer>
+  </div></ytd-rich-grid-renderer></ytd-browse>
   <ytd-search-filter-renderer id="search-shorts"><a href="/results?search_query=test&sp=EgIQCQ%253D%253D">Shorts</a></ytd-search-filter-renderer>
   <ytd-search-filter-renderer id="search-duration"><a href="/results?search_query=test&sp=EgIYBA%253D%253D">Under 3 minutes</a></ytd-search-filter-renderer>
   <ytm-reel-shelf-renderer id="mobile">Shorts</ytm-reel-shelf-renderer>
@@ -180,7 +192,65 @@ async function stress(page) {
   return { ...result, after:await metrics(page) };
 }
 
-if (live) {
+if (liveLayout) {
+  await browser(true, async (pageFactory,id) => {
+    const page = await pageFactory();
+    const popup = await pageFactory();
+    await page.send('Emulation.setDeviceMetricsOverride',{width:1550,height:900,deviceScaleFactor:1,mobile:false});
+    await page.navigate(origin + '/@veritasium/videos');
+    await wait(3500);
+    if (await page.evaluate("location.hostname === 'consent.youtube.com'")) {
+      await page.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Reject all')?.click()");
+    }
+    const row = () => page.evaluate(`(() => {
+      const grid = document.querySelector('ytd-rich-grid-renderer');
+      const cards = [...(grid?.querySelectorAll('ytd-rich-item-renderer') ?? [])].map(x=>x.getBoundingClientRect()).filter(x=>x.width && x.height);
+      return { firstRow:cards.filter(x=>x.top===cards[0]?.top).length,width:cards[0]?.width,total:cards.length,
+        rendered:grid?.querySelectorAll('ytd-rich-item-renderer').length,
+        url:location.href,title:document.title };
+    })()`);
+    const baseline = await until(async () => {
+      const result = await row();
+      return result.total >= 3 ? result : null;
+    },'live channel video grid').catch(async error => { console.error(await row()); throw error; });
+    await popup.navigate('chrome-extension://' + id + '/popup/popup.html');
+    await popup.evaluate('chrome.storage.local.set({settings:{channelVideos:2,wideChannels:true}})');
+    const enabled = await until(async () => {
+      const result = await row();
+      return result.firstRow === 2 && result.width > baseline.width ? result : null;
+    },'live channel two-column layout').catch(async error => {
+      console.error(await row(),await page.evaluate(`[...document.querySelectorAll('ytd-rich-grid-renderer')].map(x=>({
+        cards:x.querySelectorAll('ytd-rich-item-renderer').length, height:x.getBoundingClientRect().height,
+        data:x.data?.contents?.length, scroll:document.documentElement.scrollHeight
+      }))`));
+      throw error;
+    });
+    console.log({baseline,enabled});
+    await popup.evaluate('chrome.storage.local.set({settings:{hideShorts:false,redirectShorts:false,channelShorts:3}})');
+    await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules=>rules.length === 0)'),'redirect rules disabled for Shorts layout check');
+    await page.navigate(origin + '/@veritasium/shorts');
+    const shelf = () => page.evaluate(`(() => {
+      const card = document.querySelector('ytd-rich-item-renderer :is(ytm-shorts-lockup-view-model-v2,ytm-shorts-lockup-view-model)');
+      if (!card?.getBoundingClientRect().width) return null;
+      let node = card;
+      return Array.from({length:5}, () => {
+        const result = {tag:node.localName,id:node.id,width:node.getBoundingClientRect().width};
+        node = node.parentElement;
+        return result;
+      });
+    })()`);
+    const three = await until(shelf,'live channel Shorts shelf');
+    await popup.evaluate('chrome.storage.local.set({settings:{hideShorts:false,redirectShorts:false,channelShorts:6}})');
+    const six = await until(async () => {
+      const result = await shelf();
+      return result?.[0].width < three[0].width ? result : null;
+    },'live channel Shorts shelf resizes').catch(async error => {
+      console.error({three, current:await shelf()});
+      throw error;
+    });
+    console.log({shortsThree:three[0].width,shortsSix:six[0].width});
+  });
+} else if (live) {
   await browser(true, async (pageFactory,id) => {
     const page = await pageFactory();
     for (const url of [origin + '/', 'https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo',
@@ -281,10 +351,19 @@ if (live) {
     await newTab.navigate('https://m.youtube.com/shorts/abcdefghijk?t=25');
     await until(() => newTab.evaluate("location.host === 'm.youtube.com' && location.pathname === '/watch' && location.search.includes('t=25')"),'direct mobile tab redirect');
     const popup = await pageFactory();
-    await popup.send('Emulation.setDeviceMetricsOverride',{width:340,height:650,deviceScaleFactor:1,mobile:false});
+    await popup.send('Emulation.setDeviceMetricsOverride',{width:360,height:164,deviceScaleFactor:1,mobile:false});
     await popup.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});
     await popup.navigate('chrome-extension://' + id + '/popup/popup.html');
     await until(() => popup.evaluate("document.querySelector('main')?.inert === false"),'popup ready');
+    for (const category of ['youtube','player','settings']) {
+      const panel = await popup.evaluate(`(() => {
+        document.querySelector('nav [data-page="${category}"]').click();
+        return document.querySelector('main').clientHeight;
+      })()`);
+      assert(panel >= 100, `${category} settings collapsed at the opening popup height (${panel}px)`);
+    }
+    await popup.evaluate("document.querySelector('nav [data-page=youtube]').click()");
+    await popup.send('Emulation.setDeviceMetricsOverride',{width:360,height:650,deviceScaleFactor:1,mobile:false});
     await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules => rules.length > 0)'), 'early redirects enabled');
     const direct = await pageFactory(true);
     await direct.send('Network.enable');
@@ -301,6 +380,25 @@ if (live) {
     function save(values) {
       return popup.evaluate(`chrome.storage.local.set({settings:${JSON.stringify(values)}})`);
     }
+    await popup.evaluate("document.querySelector('#homeVideos').value = '4'; document.querySelector('#homeVideos').dispatchEvent(new Event('change'))");
+    await until(() => popup.evaluate('chrome.storage.local.get("settings").then(x=>x.settings.homeVideos === 4)'),'row selector autosaves');
+    const firstRow = () => page.evaluate(`(() => {
+      const rects = [...document.querySelectorAll('.layout-card:not([is-post])')].map(x=>x.getBoundingClientRect());
+      return rects.filter(x=>x.top===rects[0].top).length;
+    })()`);
+    await until(async () => (await firstRow()) === 4,'fixed four-column grid');
+    await save({homeVideos:4,homePosts:2,adaptiveRows:true,hideAvatars:true,fullTitles:true});
+    await until(async () => (await firstRow()) === 3,'responsive three-column grid');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.layout-card #avatar-link')).display"),'none');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.layout-card #video-title')).whiteSpace"),'normal');
+    await page.evaluate("document.querySelector('#fixture-grid').style.width = '350px'");
+    await until(async () => (await firstRow()) === 1,'responsive one-column grid');
+    await save({hideShorts:false,wideChannels:true,channelShorts:6});
+    await until(() => page.evaluate(`getComputedStyle(document.querySelector('#fixture-shelf')).getPropertyValue('--ytd-rich-grid-slim-items-per-row') === '6'
+      && getComputedStyle(document.querySelector('#fixture-wide')).maxWidth === 'none'`),'channel shelf and wide layout');
+    await until(() => popup.evaluate("!document.querySelector('#channelShorts').disabled"),'Shorts row controls become available');
+    await save({enabled:false,homeVideos:4});
+    await until(async () => (await firstRow()) === 2,'native grid restored with master off');
     await save({autoQuality:true,maxQuality:1440,speed:1.5,comments:true});
     await until(() => page.evaluate("quality === 'hd1080' && getComputedStyle(document.querySelector('#comments')).display === 'none'"),'quality and comments');
     assert.equal(await page.evaluate('document.querySelector("video").playbackRate'),1.5);
@@ -330,9 +428,9 @@ if (live) {
     await popup.evaluate(`document.querySelector('#enabled').click()`);
     await until(() => popup.evaluate('chrome.storage.local.get("settings").then(x => x.settings.enabled === false)'), 'popup autosave');
     await save({});
-    await popup.evaluate(`document.querySelectorAll('details')[4].open = true`);
+    await popup.evaluate(`[...document.querySelectorAll('summary')].find(x=>x.textContent==='Utilities').parentElement.open = true`);
     await until(() => popup.evaluate('chrome.storage.local.get("sections").then(x => x.sections?.Utilities === true)'), 'popup section storage');
-    await popup.evaluate(`document.querySelectorAll('details')[4].open = false`);
+    await popup.evaluate(`[...document.querySelectorAll('summary')].find(x=>x.textContent==='Utilities').parentElement.open = false`);
     await until(() => popup.evaluate('chrome.storage.local.get("sections").then(x => x.sections?.Utilities === false)'), 'popup section close');
     const transfer = await mkdtemp(join(tmpdir(),'tubelean-settings-'));
     try {
@@ -358,7 +456,7 @@ if (live) {
     }
     await popup.evaluate("document.querySelector('#status').hidden = true");
     const height = await popup.evaluate('document.body.scrollHeight');
-    const screenshot = await popup.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:340,height,scale:1}});
+    const screenshot = await popup.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:360,height,scale:1}});
     await mkdir(join(root,'docs'),{recursive:true});
     await writeFile(join(root,'docs','popup.png'),Buffer.from(screenshot.data,'base64'));
     return {start,end,stress:churn};

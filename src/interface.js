@@ -32,6 +32,7 @@ const TubeInterface = (() => {
   function css(settings) {
     const selectors = Object.keys(rules).filter(key => settings[key]).map(key => rules[key]);
     return (settings.hideShorts ? TubeShorts.css : '') +
+      TubeLayout.css(settings) +
       (selectors.length ? selectors.join(',\n') + '{display:none!important}' : '') +
       (settings.fullWindow ? `
         html:has(ytd-watch-flexy #movie_player:not(.ytp-fullscreen)) {overflow:hidden!important}
