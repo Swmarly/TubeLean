@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TubeLean</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="../src/settings.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="../icons/32.png" width="28" height="28" alt="">
+    <div><h1>TubeLean</h1><p>YouTube, without the overhead.</p></div>
+    <input type="checkbox" role="switch" id="enabled" aria-label="Enable TubeLean" disabled>
+  </header>
+  <main id="sections" inert></main>
+  <p id="status" role="status" hidden></p>
+  <footer>
+    <span id="version"></span>
+    <span>Stored locally</span>
+    <a href="https://github.com/Swmarly/TubeLean" target="_blank" rel="noreferrer">GitHub</a>
+  </footer>
+</body>
+</html>

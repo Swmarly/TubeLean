@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const chrome = process.env.TUBELEAN_CHROMIUM;
+assert(chrome, 'Set TUBELEAN_CHROMIUM to a Chromium or Chrome for Testing executable.');
+const live = process.argv.includes('--live');
+const origin = 'https://www.youtube.com';
+const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</title>
+  <ytd-rich-section-renderer id="shell"><div id="content"><ytd-rich-shelf-renderer is-shorts>
+    <h2>Vidéos courtes</h2><a href="/shorts/abcdefghijk">Short</a>
+  </ytd-rich-shelf-renderer></div></ytd-rich-section-renderer>
+  <div id="mixed">
+    <ytd-video-renderer id="short"><a id="thumbnail" href="/shorts/abcdefghijk">Short</a></ytd-video-renderer>
+    <ytd-video-renderer id="regular"><a id="thumbnail" href="/watch?v=abcdefghijk">Vertical · 0:15</a></ytd-video-renderer>
+  </div>
+  <ytd-compact-video-renderer id="related-short"><a id="video-title" href="/shorts/abcdefghijk">Short</a></ytd-compact-video-renderer>
+  <ytd-playlist-video-renderer id="playlist-short"><a id="video-title" href="/shorts/abcdefghijk">Short</a></ytd-playlist-video-renderer>
+  <ytd-notification-renderer id="notice"><a href="/shorts/abcdefghijk">通知</a></ytd-notification-renderer>
+  <ytd-guide-entry-renderer id="guide"><a href="/shorts">Shorts</a></ytd-guide-entry-renderer>
+  <ytd-mini-guide-entry-renderer id="mini"><a href="/shorts">Shorts</a></ytd-mini-guide-entry-renderer>
+  <yt-tab-shape id="tab"><a href="/@creator/shorts">Shorts</a></yt-tab-shape>
+  <ytm-reel-shelf-renderer id="mobile">Shorts</ytm-reel-shelf-renderer>
+  <ytm-video-with-context-renderer id="mobile-card"><a class="media-item-thumbnail-container" href="/shorts/abcdefghijk">Short</a></ytm-video-with-context-renderer>
+  <grid-shelf-view-model id="grid"><h2>Shorts grid</h2><div><a href="/shorts/abcdefghijk">Short</a></div></grid-shelf-view-model>
+  <grid-shelf-view-model id="mixed-grid"><h2>Mixed grid</h2><div><a href="/shorts/abcdefghijk">Short</a><a href="/watch?v=abcdefghijk">Regular</a></div></grid-shelf-view-model>
+  <ytd-watch-flexy><div id="comments">Comments</div><div id="movie_player" class="html5-video-player">
+  <video class="html5-main-video"></video>
+  <a id="end" class="ytp-ce-element" href="/shorts/abcdefghijk">End</a>
+  <a id="post" class="ytp-videowall-still" href="/shorts/abcdefghijk">Post playback</a>
+  </div></ytd-watch-flexy>
+  <script>
+  const p = document.querySelector('#movie_player');
+  window.quality = 'auto'; window.requests = []; window.levels = ['hd2160','hd1080','hd720'];
+  const events = new Map();
+  const listen = p.addEventListener.bind(p), remove = p.removeEventListener.bind(p);
+  p.addEventListener = (name, callback, options) => {
+    if (!name.startsWith('on')) return listen(name, callback, options);
+    if (!events.has(name)) events.set(name, new Set());
+    events.get(name).add(callback);
+  };
+  p.removeEventListener = (name, callback, options) => {
+    if (!name.startsWith('on')) return remove(name, callback, options);
+    events.get(name)?.delete(callback);
+  };
+  window.handlers = () => [...events.values()].reduce((n, listeners) => n + listeners.size, 0);
+  window.changeQuality = value => {
+    quality = value;
+    for (const callback of events.get('onPlaybackQualityChange') ?? []) callback(value);
+  };
+  p.getAvailableQualityLevels = () => levels;
+  p.getPlaybackQuality = () => quality;
+  p.setPlaybackQuality = value => { requests.push(value); changeQuality(value); };
+  </script>`;
+
+async function until(fn, description) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const result = await fn();
+    if (result) return result;
+    await wait(100);
+  }
+  throw new Error('Timed out: ' + description);
+}
+
+async function browser(extension, run) {
+  const profile = await mkdtemp(join(tmpdir(), 'tubelean-'));
+  const args = ['--headless=new','--remote-debugging-port=0','--enable-unsafe-extension-debugging',
+    '--no-first-run','--disable-background-networking','--disable-component-update','--mute-audio',
+    '--user-data-dir=' + profile,'about:blank'];
+  const proc = spawn(chrome,args,{stdio:'ignore',windowsHide:true});
+  let socket;
+  try {
+    const portFile = await until(() => readFile(join(profile,'DevToolsActivePort'),'utf8').catch(() => ''), 'DevTools port');
+    const [port, path] = portFile.trim().split(/\r?\n/);
+    socket = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+    await new Promise((resolve,reject) => {
+      socket.addEventListener('open',resolve,{once:true});
+      socket.addEventListener('error',reject,{once:true});
+    });
+    let next = 0;
+    const replies = new Map();
+    const intercepts = new Set();
+    function command(method, params = {}, sessionId) {
+      const id = ++next;
+      return new Promise((resolve,reject) => {
+        replies.set(id,{resolve,reject});
+        socket.send(JSON.stringify({id,method,params,sessionId}));
+      });
+    }
+    socket.addEventListener('message', ({data}) => {
+      const message = JSON.parse(data);
+      if (message.id) {
+        const reply = replies.get(message.id);
+        replies.delete(message.id);
+        if (message.error) reply.reject(new Error(message.error.message));
+        else reply.resolve(message.result);
+      } else if (message.method === 'Fetch.requestPaused' && intercepts.has(message.sessionId)) {
+        void command('Fetch.fulfillRequest',{requestId:message.params.requestId,responseCode:200,
+          responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
+          body:Buffer.from(fixture).toString('base64')},message.sessionId);
+      }
+    });
+    let id;
+    if (extension) ({id} = await command('Extensions.loadUnpacked',{path:process.env.TUBELEAN_EXTENSION || root}));
+    async function page(mock = false) {
+      const {targetId} = await command('Target.createTarget',{url:'about:blank'});
+      const {sessionId} = await command('Target.attachToTarget',{targetId,flatten:true});
+      const send = (method,params) => command(method,params,sessionId);
+      if (mock) {
+        intercepts.add(sessionId);
+        await send('Fetch.enable',{patterns:[{urlPattern:'https://*.youtube.com/*',resourceType:'Document'}]});
+      }
+      async function evaluate(expression) {
+        const response = await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+        if (response.exceptionDetails) throw new Error(response.result.description);
+        return response.result.value;
+      }
+      const navigate = url => send('Page.navigate',{url});
+      return {send,evaluate,navigate, command};
+    }
+    return await run(page,id);
+  } finally {
+    socket?.close();
+    proc.kill();
+    await new Promise(resolve => {
+      if (proc.exitCode !== null || proc.signalCode !== null) resolve();
+      else proc.once('exit',resolve);
+    });
+    await rm(profile,{recursive:true,force:true,maxRetries:8,retryDelay:300});
+  }
+}
+
+async function metrics(page) {
+  await page.send('HeapProfiler.collectGarbage');
+  const {metrics} = await page.send('Performance.getMetrics');
+  const names = ['JSHeapUsedSize','TaskDuration','ScriptDuration','Nodes','JSEventListeners','LayoutCount','RecalcStyleCount'];
+  return Object.fromEntries(metrics.filter(metric => names.includes(metric.name)).map(metric => [metric.name,metric.value]));
+}
+
+async function stress(page) {
+  const result = await page.evaluate(`(async () => {
+    const time = performance.now();
+    const container = document.createElement('div');
+    document.body.append(container);
+    let hidden = 0;
+    for (let i = 0; i < 60; i++) {
+      history.replaceState({}, '', '/watch?v=' + String(i).padStart(11,'0'));
+      window.dispatchEvent(new Event('yt-navigate-finish'));
+      container.innerHTML = '<ytd-video-renderer><a id="thumbnail" href="/shorts/abcdefghijk">Short</a></ytd-video-renderer>'.repeat(60);
+      hidden += Number(getComputedStyle(container.lastElementChild).display === 'none');
+      await new Promise(requestAnimationFrame);
+    }
+    container.remove();
+    history.replaceState({}, '', '/watch?v=abcdefghijk');
+    window.dispatchEvent(new Event('yt-navigate-finish'));
+    return { elapsedMs:performance.now()-time, batchesHidden:hidden };
+  })()`);
+  return { ...result, after:await metrics(page) };
+}
+
+if (live) {
+  await browser(true, async (pageFactory,id) => {
+    const page = await pageFactory();
+    for (const url of [origin + '/', origin + '/results?search_query=shorts', origin + '/shorts/jNQXAC9IVRw',
+      origin + '/watch?v=jNQXAC9IVRw']) {
+      await page.navigate(url);
+      await wait(4200);
+      const consent = await page.evaluate(`location.hostname === 'consent.youtube.com' &&
+        [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Reject all')?.textContent`);
+      if (consent) {
+        await page.evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Reject all').click(); true`);
+        await wait(4200);
+      }
+      const state = await page.evaluate(`JSON.stringify({
+        url:location.href,title:document.title, videos:document.querySelectorAll('video').length,
+        cards:document.querySelectorAll('ytd-rich-item-renderer,ytd-video-renderer').length,
+        shorts:document.querySelectorAll('a[href^="/shorts/"]').length,
+        visibleShorts:[...document.querySelectorAll('a[href^="/shorts/"]')].filter(a=>a.getClientRects().length).length,
+        playerAPI:['setPlaybackQuality','setPlaybackQualityRange','getAvailableQualityLevels'].filter(name=>typeof document.querySelector('#movie_player')?.[name]==='function'),
+        shortsShelves:[...document.querySelectorAll('ytd-reel-shelf-renderer,ytd-shorts-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],grid-shelf-view-model')].map(el=>({
+          tag:el.localName,visible:!!el.getClientRects().length, parent:el.parentElement?.localName,
+          children:[...el.children].map(child=>[child.localName,child.className]),
+          videoLinks:el.querySelectorAll('a[href^="/watch"]').length,
+          shortsItems:el.querySelectorAll('yt-shorts-lockup-view-model,yt-shorts-lockup-view-model-v2').length
+        })),
+        extensionStyle:[...document.querySelectorAll('style')].some(x=>x.textContent.includes('ytm-shorts-lockup-view-model')),
+        state:document.readyState
+      })`);
+      console.log(state);
+    }
+    const popup = await pageFactory();
+    await popup.navigate('chrome-extension://' + id + '/popup/popup.html');
+    const inspect = () => page.evaluate(`(() => {
+      const player = document.querySelector('#movie_player'), video = player?.querySelector('video');
+      return { quality:player?.getPlaybackQuality?.(), levels:player?.getAvailableQualityLevels?.(),
+        width:video?.videoWidth,height:video?.videoHeight,ready:video?.readyState,time:video?.currentTime };
+    })()`);
+    await page.send('Runtime.evaluate',{expression:"document.querySelector('#movie_player')?.playVideo?.()",userGesture:true});
+    await wait(1500);
+    console.log('Playback baseline',await inspect());
+    await popup.evaluate('chrome.storage.local.set({settings:{autoQuality:true,maxQuality:144,enforceQuality:true}})');
+    await wait(5000);
+    console.log('Playback with 144p limit',await inspect());
+  });
+} else {
+  const baseline = await browser(false, async pageFactory => {
+    const page = await pageFactory(true);
+    await page.send('Performance.enable');
+    await page.navigate(origin + '/watch?v=abcdefghijk');
+    await until(() => page.evaluate('!!window.handlers'),'baseline ready');
+    const start = await metrics(page);
+    await wait(3000);
+    const end = await metrics(page);
+    return { start, end, stress:await stress(page) };
+  });
+
+  const enabled = await browser(true, async (pageFactory,id) => {
+    const page = await pageFactory(true);
+    await page.send('Performance.enable');
+    const go = async path => {
+      await page.navigate(origin + path);
+      await until(() => page.evaluate(`location.pathname === ${JSON.stringify(path.split('?')[0])} && !!window.handlers`),path);
+    };
+    await go('/watch?v=abcdefghijk');
+    const hidden = id => page.evaluate(`getComputedStyle(document.getElementById('${id}')).display === 'none'`);
+    await until(() => hidden('shell'),'Shorts stylesheet');
+    const start = await metrics(page);
+    await wait(3000);
+    const end = await metrics(page);
+    const churn = await stress(page);
+    assert.equal(churn.batchesHidden,60);
+    for (const id of ['shell','short','related-short','playlist-short','notice','guide','mini','tab','mobile','mobile-card','grid','end','post']) {
+      assert(await hidden(id),id);
+    }
+    assert.equal(await hidden('regular'),false);
+    assert.equal(await hidden('mixed'),false);
+    assert.equal(await hidden('mixed-grid'),false);
+    await page.evaluate(`document.querySelector('#mixed').insertAdjacentHTML('beforeend',
+      '<ytd-reel-shelf-renderer id="dynamic">Dynamic Shorts</ytd-reel-shelf-renderer>')`);
+    assert(await hidden('dynamic'));
+    const initialHistory = await page.evaluate('history.length');
+    await page.evaluate("history.pushState({}, '', '/shorts/abcdefghijk?t=5')");
+    await until(() => page.evaluate("location.pathname === '/watch' && location.search.includes('t=5') && !!window.handlers"),'SPA redirect');
+    assert.equal(await page.evaluate('history.length'),initialHistory + 1);
+    await page.evaluate('history.back()');
+    await until(() => page.evaluate("location.search === '?v=abcdefghijk'"),'history back');
+    await page.evaluate('history.forward()');
+    await until(() => page.evaluate("location.search.includes('t=5')"),'history forward');
+    await page.navigate(origin + '/@creator/shorts');
+    await until(() => page.evaluate("location.pathname === '/@creator/videos'"),'channel redirect');
+    const newTab = await pageFactory(true);
+    await newTab.navigate('https://m.youtube.com/shorts/abcdefghijk?t=25');
+    await until(() => newTab.evaluate("location.host === 'm.youtube.com' && location.pathname === '/watch' && location.search.includes('t=25')"),'direct mobile tab redirect');
+    const popup = await pageFactory();
+    await popup.send('Emulation.setDeviceMetricsOverride',{width:340,height:650,deviceScaleFactor:1,mobile:false});
+    await popup.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});
+    await popup.navigate('chrome-extension://' + id + '/popup/popup.html');
+    await until(() => popup.evaluate("document.querySelector('main')?.inert === false"),'popup ready');
+    await go('/watch?v=abcdefghijk');
+    function save(values) {
+      return popup.evaluate(`chrome.storage.local.set({settings:${JSON.stringify(values)}})`);
+    }
+    await save({autoQuality:true,maxQuality:1440,speed:1.5,comments:true});
+    await until(() => page.evaluate("quality === 'hd1080' && getComputedStyle(document.querySelector('#comments')).display === 'none'"),'quality and comments');
+    assert.equal(await page.evaluate('document.querySelector("video").playbackRate'),1.5);
+    await page.evaluate("changeQuality('hd720')");
+    await wait(350);
+    assert.equal(await page.evaluate('quality'),'hd720');
+    await save({autoQuality:true,maxQuality:1440,enforceQuality:true});
+    await until(() => page.evaluate("quality === 'hd1080'"),'quality enforcement enable');
+    await page.evaluate("changeQuality('hd720')");
+    await until(() => page.evaluate("quality === 'hd1080'"),'quality enforcement feedback');
+    await save({enabled:false});
+    await until(() => page.evaluate("handlers() === 0 && !document.documentElement.hasAttribute('data-tubelean-player')"),'player teardown');
+    assert.equal(await hidden('shell'),false);
+    await page.navigate(origin + '/shorts/abcdefghijk');
+    await until(() => page.evaluate("location.pathname === '/shorts/abcdefghijk' && !!window.handlers"),'master disabled');
+    await save({hideShorts:false,redirectShorts:true});
+    await until(() => page.evaluate("location.pathname === '/watch'"),'redirect independent of hiding');
+    assert.equal(await hidden('shell'),false);
+    await save({hideShorts:true,redirectShorts:false});
+    await page.navigate(origin + '/shorts/abcdefghijk');
+    await until(() => page.evaluate("location.pathname === '/shorts/abcdefghijk' && !!window.handlers"),'hide independent of redirect');
+    await until(() => hidden('shell'),'hide independent of redirect stylesheet');
+
+    await popup.evaluate(`document.querySelector('#enabled').click()`);
+    await until(() => popup.evaluate('chrome.storage.local.get("settings").then(x => x.settings.enabled === false)'), 'popup autosave');
+    await save({});
+    await popup.evaluate(`document.querySelectorAll('details')[4].open = true`);
+    await until(() => popup.evaluate('chrome.storage.local.get("sections").then(x => x.sections?.Utilities === true)'), 'popup section storage');
+    await popup.evaluate(`document.querySelectorAll('details')[4].open = false`);
+    await until(() => popup.evaluate('chrome.storage.local.get("sections").then(x => x.sections?.Utilities === false)'), 'popup section close');
+    const transfer = await mkdtemp(join(tmpdir(),'tubelean-settings-'));
+    try {
+      const file = join(transfer,'import.json');
+      await writeFile(file,JSON.stringify({version:1,speed:1.5,maxQuality:720,autoQuality:true,theme:'light'}));
+      await popup.send('DOM.enable');
+      const {root} = await popup.send('DOM.getDocument');
+      const {nodeId} = await popup.send('DOM.querySelector',{nodeId:root.nodeId,selector:'input[type=file]'});
+      await popup.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+      await until(() => popup.evaluate('chrome.storage.local.get("settings").then(x => x.settings.speed === 1.5)'), 'popup JSON import');
+      assert.equal(await popup.evaluate('document.documentElement.dataset.theme'),'light');
+      await popup.command('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:transfer});
+      await popup.evaluate("[...document.querySelectorAll('button')].find(x=>x.textContent==='Export').click()");
+      const exported = await until(() => readFile(join(transfer,'tubelean-settings.json'),'utf8').catch(()=>''));
+      assert.equal(JSON.parse(exported).maxQuality,720);
+      await writeFile(file,'{"version":99,"enabled":false}');
+      await popup.send('DOM.setFileInputFiles',{nodeId,files:[file]});
+      await until(() => popup.evaluate("document.querySelector('#status').textContent.includes('Unsupported')"),'reject incompatible import');
+      await popup.evaluate("[...document.querySelectorAll('button')].find(x=>x.textContent==='Reset defaults').click()");
+      await until(() => popup.evaluate('chrome.storage.local.get("settings").then(x => x.settings.speed === 0 && x.settings.theme === "system")'),'reset defaults');
+    } finally {
+      await rm(transfer,{recursive:true,force:true});
+    }
+    await popup.evaluate("document.querySelector('#status').hidden = true");
+    const height = await popup.evaluate('document.body.scrollHeight');
+    const screenshot = await popup.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:340,height,scale:1}});
+    await mkdir(join(root,'docs'),{recursive:true});
+    await writeFile(join(root,'docs','popup.png'),Buffer.from(screenshot.data,'base64'));
+    return {start,end,stress:churn};
+  });
+  console.log(JSON.stringify({ baseline, enabled },null,2));
+  console.log('Chromium fixture checks passed.');
+}
