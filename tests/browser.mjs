@@ -25,16 +25,31 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</
   <ytd-guide-entry-renderer id="guide"><a href="/shorts">Shorts</a></ytd-guide-entry-renderer>
   <ytd-mini-guide-entry-renderer id="mini"><a href="/shorts">Shorts</a></ytd-mini-guide-entry-renderer>
   <yt-tab-shape id="tab"><a href="/@creator/shorts">Shorts</a></yt-tab-shape>
+  <ytd-browse page-subtype="channels"><yt-tab-group-shape>
+    <yt-tab-shape role="tab" tabindex="0" id="native-tab" tab-title="Shorts">Shorts</yt-tab-shape>
+    <yt-tab-shape role="tab" tabindex="0" id="localized-tab" tab-title="Vidéos courtes">Vidéos courtes</yt-tab-shape>
+    <yt-tab-shape role="tab" tabindex="0" id="videos-tab" tab-title="Vidéos">Vidéos</yt-tab-shape>
+  </yt-tab-group-shape></ytd-browse>
+  <ytd-search-filter-renderer id="search-shorts"><a href="/results?search_query=test&sp=EgIQCQ%253D%253D">Shorts</a></ytd-search-filter-renderer>
+  <ytd-search-filter-renderer id="search-duration"><a href="/results?search_query=test&sp=EgIYBA%253D%253D">Under 3 minutes</a></ytd-search-filter-renderer>
   <ytm-reel-shelf-renderer id="mobile">Shorts</ytm-reel-shelf-renderer>
+  <ytm-pivot-bar-item-renderer id="mobile-pivot"><div class="pivot-shorts" role="tab">Shorts</div></ytm-pivot-bar-item-renderer>
+  <ytm-pivot-bar-item-renderer id="mobile-home"><div class="pivot-w2w" role="tab">Home</div></ytm-pivot-bar-item-renderer>
   <ytm-video-with-context-renderer id="mobile-card"><a class="media-item-thumbnail-container" href="/shorts/abcdefghijk">Short</a></ytm-video-with-context-renderer>
   <grid-shelf-view-model id="grid"><h2>Shorts grid</h2><div><a href="/shorts/abcdefghijk">Short</a></div></grid-shelf-view-model>
-  <grid-shelf-view-model id="mixed-grid"><h2>Mixed grid</h2><div><a href="/shorts/abcdefghijk">Short</a><a href="/watch?v=abcdefghijk">Regular</a></div></grid-shelf-view-model>
+  <grid-shelf-view-model id="mixed-grid"><h2>Mixed grid</h2><div class="ytGridShelfViewModelGridShelfItem" id="grid-short"><a href="/shorts/abcdefghijk">Short</a></div><div class="ytGridShelfViewModelGridShelfItem" id="grid-regular"><a href="/watch?v=abcdefghijk">Regular</a></div></grid-shelf-view-model>
   <ytd-watch-flexy><div id="comments">Comments</div><div id="movie_player" class="html5-video-player">
   <video class="html5-main-video"></video>
   <a id="end" class="ytp-ce-element" href="/shorts/abcdefghijk">End</a>
   <a id="post" class="ytp-videowall-still" href="/shorts/abcdefghijk">Post playback</a>
+  <div id="shorts-upnext" class="ytp-autonav-endscreen"><a class="ytp-autonav-endscreen-upnext-button" href="/shorts/abcdefghijk">Next Short</a></div>
+  <div id="watch-upnext" class="ytp-autonav-endscreen"><a class="ytp-autonav-endscreen-upnext-button" href="/watch?v=abcdefghijk">Next video</a></div>
   </div></ytd-watch-flexy>
   <script>
+  document.querySelector('ytd-browse').data = {contents:{twoColumnBrowseResultsRenderer:{tabs:[
+    {tabRenderer:{title:'Vidéos',endpoint:{commandMetadata:{webCommandMetadata:{url:'/@creator/videos'}}}}},
+    {tabRenderer:{title:'Vidéos courtes',endpoint:{commandMetadata:{webCommandMetadata:{url:'/@creator/shorts'}}}}}
+  ]}}};
   const p = document.querySelector('#movie_player');
   window.quality = 'auto'; window.requests = []; window.levels = ['hd2160','hd1080','hd720'];
   const events = new Map();
@@ -85,6 +100,7 @@ async function browser(extension, run) {
     let next = 0;
     const replies = new Map();
     const intercepts = new Set();
+    const listeners = new Map();
     function command(method, params = {}, sessionId) {
       const id = ++next;
       return new Promise((resolve,reject) => {
@@ -104,6 +120,7 @@ async function browser(extension, run) {
           responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
           body:Buffer.from(fixture).toString('base64')},message.sessionId);
       }
+      listeners.get(message.sessionId)?.(message.method,message.params);
     });
     let id;
     if (extension) ({id} = await command('Extensions.loadUnpacked',{path:process.env.TUBELEAN_EXTENSION || root}));
@@ -121,7 +138,7 @@ async function browser(extension, run) {
         return response.result.value;
       }
       const navigate = url => send('Page.navigate',{url});
-      return {send,evaluate,navigate, command};
+      return {send,evaluate,navigate,command,onEvent: callback => listeners.set(sessionId,callback)};
     }
     return await run(page,id);
   } finally {
@@ -166,7 +183,8 @@ async function stress(page) {
 if (live) {
   await browser(true, async (pageFactory,id) => {
     const page = await pageFactory();
-    for (const url of [origin + '/', origin + '/results?search_query=shorts', origin + '/shorts/jNQXAC9IVRw',
+    for (const url of [origin + '/', 'https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo',
+      origin + '/results?search_query=shorts', origin + '/shorts/jNQXAC9IVRw',
       origin + '/watch?v=jNQXAC9IVRw']) {
       await page.navigate(url);
       await wait(4200);
@@ -234,12 +252,18 @@ if (live) {
     const end = await metrics(page);
     const churn = await stress(page);
     assert.equal(churn.batchesHidden,60);
-    for (const id of ['shell','short','related-short','playlist-short','notice','guide','mini','tab','mobile','mobile-card','grid','end','post']) {
+    await until(() => hidden('localized-tab'),'localized anchorless channel tab');
+    for (const id of ['shell','short','related-short','playlist-short','notice','guide','mini','tab','native-tab','search-shorts','mobile','mobile-pivot','mobile-card','grid','grid-short','end','post','shorts-upnext']) {
       assert(await hidden(id),id);
     }
     assert.equal(await hidden('regular'),false);
     assert.equal(await hidden('mixed'),false);
     assert.equal(await hidden('mixed-grid'),false);
+    assert.equal(await hidden('grid-regular'),false);
+    assert.equal(await hidden('search-duration'),false);
+    assert.equal(await hidden('videos-tab'),false);
+    assert.equal(await hidden('mobile-home'),false);
+    assert.equal(await hidden('watch-upnext'),false);
     await page.evaluate(`document.querySelector('#mixed').insertAdjacentHTML('beforeend',
       '<ytd-reel-shelf-renderer id="dynamic">Dynamic Shorts</ytd-reel-shelf-renderer>')`);
     assert(await hidden('dynamic'));
@@ -261,6 +285,18 @@ if (live) {
     await popup.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'}]});
     await popup.navigate('chrome-extension://' + id + '/popup/popup.html');
     await until(() => popup.evaluate("document.querySelector('main')?.inert === false"),'popup ready');
+    await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules => rules.length > 0)'), 'early redirects enabled');
+    const direct = await pageFactory(true);
+    await direct.send('Network.enable');
+    const requested = [];
+    direct.onEvent((method, params) => {
+      if (method === 'Network.responseReceived' && params.type === 'Document') requested.push(params.response.url);
+    });
+    await direct.navigate('https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo');
+    await until(() => direct.evaluate("location.href === 'https://www.youtube.com/watch?v=INyYVuFN1bg' && !!window.handlers"),'clean direct redirect');
+    assert.deepEqual(requested,['https://www.youtube.com/watch?v=INyYVuFN1bg']);
+    await direct.navigate('https://m.youtube.com/shorts/abcdefghijk?is=test&t=30&list=abc#chapter');
+    await until(() => direct.evaluate("location.href === 'https://m.youtube.com/watch?v=abcdefghijk&t=30&list=abc#chapter'"),'early redirect preserves timestamp, playlist and fragment');
     await go('/watch?v=abcdefghijk');
     function save(values) {
       return popup.evaluate(`chrome.storage.local.set({settings:${JSON.stringify(values)}})`);
@@ -276,14 +312,17 @@ if (live) {
     await page.evaluate("changeQuality('hd720')");
     await until(() => page.evaluate("quality === 'hd1080'"),'quality enforcement feedback');
     await save({enabled:false});
+    await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules => rules.length === 0)'), 'early redirects disabled');
     await until(() => page.evaluate("handlers() === 0 && !document.documentElement.hasAttribute('data-tubelean-player')"),'player teardown');
     assert.equal(await hidden('shell'),false);
+    assert.equal(await hidden('localized-tab'),false);
     await page.navigate(origin + '/shorts/abcdefghijk');
     await until(() => page.evaluate("location.pathname === '/shorts/abcdefghijk' && !!window.handlers"),'master disabled');
     await save({hideShorts:false,redirectShorts:true});
     await until(() => page.evaluate("location.pathname === '/watch'"),'redirect independent of hiding');
     assert.equal(await hidden('shell'),false);
     await save({hideShorts:true,redirectShorts:false});
+    await until(() => popup.evaluate('chrome.declarativeNetRequest.getDynamicRules().then(rules => rules.length === 0)'), 'early redirects disabled independently');
     await page.navigate(origin + '/shorts/abcdefghijk');
     await until(() => page.evaluate("location.pathname === '/shorts/abcdefghijk' && !!window.handlers"),'hide independent of redirect');
     await until(() => hidden('shell'),'hide independent of redirect stylesheet');

@@ -8,7 +8,7 @@ TubeLean is a Manifest V3 extension for Chromium. It hides identifiable Shorts a
 
 ## Install
 
-1. Download and extract [TubeLean 1.0.0](release/TubeLean-1.0.0.zip).
+1. Download and extract [TubeLean 1.0.2](release/TubeLean-1.0.2.zip).
 2. Open your browser's Extensions page (`chrome://extensions`, `brave://extensions`, `vivaldi://extensions` or `edge://extensions`).
 3. Turn on **Developer mode**, choose **Load unpacked**, and select the extracted folder containing `manifest.json`. From a local checkout, select the repository root.
 4. Open or reload YouTube. Use the toolbar popup to change settings.
@@ -24,6 +24,6 @@ Site-specific features depend on YouTube's current markup and player API. See th
 
 ## Development
 
-The extension loads directly from source. There is no build step or runtime dependency. `src/shorts.js` owns Shorts recognition, `src/interface.js` owns CSS cleanup rules, and `src/player.js` wraps page-world player calls. The isolated content script owns storage, navigation and style activation. The page-world player code has no extension API access.
+The extension loads directly from source. There is no build step or runtime dependency. `src/shorts.js` owns Shorts recognition and in-page redirects, `src/interface.js` owns CSS cleanup rules, and `src/player.js` wraps page-world player calls. The isolated content script owns storage, navigation and style activation. The page-world player code has no extension API access. A Manifest V3 worker updates Chromium's declarative redirect rules on install and when the redirect setting changes. Chromium applies the rules before loading a Shorts document, with no worker on the navigation path.
 
 Run `node --test tests/logic.test.js` with Node 24. For browser tests, set `TUBELEAN_CHROMIUM` to a Chromium or Chrome for Testing executable and run `node tests/browser.mjs`. Add `--live` for a logged-out YouTube smoke check using a fresh browser profile.

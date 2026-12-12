@@ -86,6 +86,8 @@
       style?.remove();
       style = undefined;
     }
+    root.toggleAttribute('data-tubelean-hide-shorts', active && settings.hideShorts);
+    window.dispatchEvent(new Event('tubelean:shorts'));
 
     if (active && settings.redirectShorts) {
       if (redirect()) {

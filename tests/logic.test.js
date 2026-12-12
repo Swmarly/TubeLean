@@ -8,10 +8,12 @@ const { chooseQuality } = require('../src/player');
 test('Shorts routing preserves timestamps, hashes and playlist context', () => {
   for (const host of ['www.youtube.com','m.youtube.com','youtube.com']) {
     assert.equal(shorts.redirect(`https://${host}/shorts/abcdefghijk?t=57&list=abc#chapters`),
-      `https://${host}/watch?t=57&list=abc&v=abcdefghijk#chapters`);
+      `https://${host === 'youtube.com' ? 'www.youtube.com' : host}/watch?v=abcdefghijk&t=57&list=abc#chapters`);
   }
   assert.equal(shorts.redirect('https://www.youtube.com/shorts/abcdefghijk?v=wrong'),
     'https://www.youtube.com/watch?v=abcdefghijk');
+  assert.equal(shorts.redirect('https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo'),
+    'https://www.youtube.com/watch?v=INyYVuFN1bg');
   for (const channel of ['@creator','channel/UCtest','c/creator','user/creator']) {
     assert.equal(shorts.redirect('https://www.youtube.com/' + channel + '/shorts?sort=foo'),
       'https://www.youtube.com/' + channel + '/videos?sort=foo');
