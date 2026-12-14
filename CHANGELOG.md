@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- Disable annotations through YouTube’s player module without opening Settings.
+
 ## 1.1.4
 
 - Turn off the native YouTube Annotations switch when Disable annotations is enabled.

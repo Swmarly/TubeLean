@@ -1,6 +1,6 @@
 const TubeInterface = (() => {
   const rules = {
-    annotations: '.html5-video-player .annotation',
+    annotations: '.html5-video-player .annotation,.html5-video-player .ytp-iv-video-content :is(.video-annotations,#video-annotations)',
     cards: '.html5-video-player .ytp-cards-button,.html5-video-player .ytp-cards',
     teasers: '.html5-video-player .ytp-cards-teaser',
     ends: '.html5-video-player .ytp-ce-element',

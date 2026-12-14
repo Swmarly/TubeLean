@@ -56,6 +56,7 @@ The native grid hook applies preferred counts during YouTube?s layout pass, incl
 ## Compatibility limits
 
 - The 1.1.4 live player check verified that TubeLean turned YouTube's Annotations switch off and set playback to 1.5×, then restored both when disabled. Run `node tests/browser.mjs --live-player` to repeat this check in a fresh Chromium profile.
+- Since 1.1.5, annotation handling calls the player module directly. The live test checks that the annotation canvas is removed and restored with zero Settings-button clicks. The Chromium fixture also covers opening a video with the preference already enabled.
 
 - YouTube can change its markup or return different UI by account, region and experiment. CSS removes recognized structures and links. Unknown renderers can retain surrounding space or evade detection. Shorts are identified by markup and routes, with no duration or aspect-ratio heuristic.
 - Direct Shorts video URLs are rewritten by Chromium before the Shorts document loads after the rules have been installed. YouTube can still show consent or sign-in for the final watch URL. The in-page fallback handles SPA navigation and channel Shorts tabs.

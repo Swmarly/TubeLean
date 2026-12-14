@@ -122,25 +122,15 @@
     return false;
   }
 
-  function setAnnotations(target, enabled) {
-    const button = target.querySelector('.ytp-settings-button[aria-expanded]');
-    if (!button) return null;
-    const wasOpen = button.getAttribute('aria-expanded') === 'true';
-    const focus = document.activeElement;
-    if (!wasOpen) button.click();
-    try {
-      // The annotations icon identifies the translated control in current players.
-      const row = target.querySelector('.ytp-settings-menu [role="menuitemcheckbox"][aria-checked]:is([aria-label="Annotations"],:has(path[d^="M9.65 6.00L9.5 6H2.5"]))');
-      if (!row) return null;
-      const previous = row.getAttribute('aria-checked') === 'true';
-      if (previous !== enabled) row.click();
-      return (row.getAttribute('aria-checked') === 'true') === enabled ? previous : null;
-    } finally {
-      if (!wasOpen && button.getAttribute('aria-expanded') === 'true') {
-        button.click();
-        if (focus !== document.activeElement && focus?.isConnected) focus.focus({preventScroll:true});
-      }
-    }
+  const annotationModule = 'annotations_module';
+  const annotationCanvas = '.ytp-iv-video-content :is(.video-annotations,#video-annotations)';
+
+  function disableAnnotations() {
+    if (!player.querySelector(annotationCanvas) || typeof player.unloadModule !== 'function') return false;
+    call(player,'unloadModule',annotationModule);
+    if (player.querySelector(annotationCanvas)) return false;
+    annotationPlayer = player;
+    return true;
   }
 
   function apply() {
@@ -177,9 +167,7 @@
     }
     let pending = applyQuality();
     if (settings.annotations && !annotationsApplied) {
-      const previous = player.classList.contains('ad-showing') ? null : setAnnotations(player,false);
-      annotationsApplied = previous !== null;
-      if (previous) annotationPlayer = player;
+      annotationsApplied = !player.classList.contains('ad-showing') && disableAnnotations();
       pending ||= !annotationsApplied;
     }
     if (settings.noCaptions && !captionsApplied) {
@@ -333,8 +321,7 @@
       switchedAutoplay = undefined;
     }
     if (!next?.annotations && annotationPlayer) {
-      const target = annotationPlayer.isConnected ? annotationPlayer : document.querySelector('#movie_player');
-      if (target) setAnnotations(target,true);
+      if (annotationPlayer.isConnected) call(annotationPlayer,'loadModule',annotationModule);
       annotationPlayer = undefined;
     }
     if (video && speedApplied && old?.speed && !next?.speed) {

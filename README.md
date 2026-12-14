@@ -54,7 +54,7 @@ Use a Chromium browser that supports Manifest V3, such as Chrome, Brave, Edge, o
 
 ### Installation
 
-1. Download and extract [TubeLean 1.1.4][download] or clone [the repository][project].
+1. Download and extract [TubeLean 1.1.5][download] or clone [the repository][project].
 2. Open your browser’s Extensions page (`chrome://extensions`, `brave://extensions`, `edge://extensions`, or `vivaldi://extensions`).
 3. Enable **Developer mode**, select **Load unpacked**, and choose the folder that contains `manifest.json`.
 4. Open or refresh YouTube, then select TubeLean in the browser toolbar.
@@ -111,7 +111,7 @@ Use [GitHub Issues][issues-link] for project questions, bug reports, and feature
 <p align="right"><a href="#readme-top">Back to top</a></p>
 
 [project]: https://github.com/Swmarly/TubeLean
-[download]: release/TubeLean-1.1.4.zip
+[download]: release/TubeLean-1.1.5.zip
 [popup-screenshot]: docs/popup.png
 [stars-shield]: https://img.shields.io/github/stars/Swmarly/TubeLean?style=for-the-badge
 [stars-link]: https://github.com/Swmarly/TubeLean/stargazers
