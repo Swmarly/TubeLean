@@ -1,6 +1,6 @@
 (() => {
   const optionsAttribute = 'data-tubelean-player';
-  const playerKeys = ['autoQuality','maxQuality','enforceQuality','speed','volume','rememberVolume',
+  const playerKeys = ['annotations','autoQuality','maxQuality','enforceQuality','speed','volume','rememberVolume',
     'noNext','noCaptions','originalAudio','noStable','theater','noAutoplay','noTrailers','wheel','wheelStep'];
   let settings;
   let style;

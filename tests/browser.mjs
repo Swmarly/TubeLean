@@ -10,6 +10,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const chrome = process.env.TUBELEAN_CHROMIUM;
 assert(chrome, 'Set TUBELEAN_CHROMIUM to a Chromium or Chrome for Testing executable.');
 const live = process.argv.includes('--live');
+const livePlayer = process.argv.includes('--live-player');
 const liveLayout = process.argv.includes('--live-layout');
 const origin = 'https://www.youtube.com';
 const rowCards = Array.from({length:8},(_,i)=>`<ytd-rich-item-renderer class="layout-card"><ytd-rich-grid-media><a id="avatar-link">Avatar</a><a id="video-title">Video ${i}</a></ytd-rich-grid-media></ytd-rich-item-renderer>`).join('');
@@ -53,6 +54,8 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</
   <grid-shelf-view-model id="mixed-grid"><h2>Mixed grid</h2><div class="ytGridShelfViewModelGridShelfItem" id="grid-short"><a href="/shorts/abcdefghijk">Short</a></div><div class="ytGridShelfViewModelGridShelfItem" id="grid-regular"><a href="/watch?v=abcdefghijk">Regular</a></div></grid-shelf-view-model>
   <ytd-watch-flexy><div id="comments">Comments</div><div id="movie_player" class="html5-video-player">
   <video class="html5-main-video"></video>
+  <button class="ytp-settings-button" aria-expanded="false">Settings</button>
+  <span class="annotation" id="legacy-annotation">Legacy annotation</span>
   <a id="end" class="ytp-ce-element" href="/shorts/abcdefghijk">End</a>
   <a id="post" class="ytp-videowall-still" href="/shorts/abcdefghijk">Post playback</a>
   <div id="shorts-upnext" class="ytp-autonav-endscreen"><a class="ytp-autonav-endscreen-upnext-button" href="/shorts/abcdefghijk">Next Short</a></div>
@@ -64,6 +67,23 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>TubeLean fixtures</
     {tabRenderer:{title:'Vidéos courtes',endpoint:{commandMetadata:{webCommandMetadata:{url:'/@creator/shorts'}}}}}
   ]}}};
   const p = document.querySelector('#movie_player');
+  const gear = p.querySelector('.ytp-settings-button');
+  window.annotationsOn = true;
+  gear.addEventListener('click', () => {
+    const open = gear.getAttribute('aria-expanded') === 'true';
+    gear.setAttribute('aria-expanded',String(!open));
+    if (open) {
+      p.querySelector('.ytp-settings-menu').remove();
+      return;
+    }
+    const menu = document.createElement('div');
+    menu.className = 'ytp-settings-menu';
+    menu.innerHTML = '<div role="menuitemcheckbox" aria-label="Hinweise"><svg><path d="M9.65 6.00L9.5 6H2.5"></path></svg></div>';
+    const row = menu.firstElementChild;
+    row.setAttribute('aria-checked',String(annotationsOn));
+    row.addEventListener('click', () => row.setAttribute('aria-checked',String(annotationsOn = !annotationsOn)));
+    p.append(menu);
+  });
   window.quality = 'auto'; window.requests = []; window.levels = ['hd2160','hd1080','hd720'];
   const events = new Map();
   const listen = p.addEventListener.bind(p), remove = p.removeEventListener.bind(p);
@@ -259,10 +279,10 @@ if (liveLayout) {
     });
     console.log({shortsThree:three[0].width,shortsSix:six[0].width});
   });
-} else if (live) {
+} else if (live || livePlayer) {
   await browser(true, async (pageFactory,id) => {
     const page = await pageFactory();
-    for (const url of [origin + '/', 'https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo',
+    for (const url of livePlayer ? [origin + '/watch?v=jNQXAC9IVRw&hl=en'] : [origin + '/', 'https://youtube.com/shorts/INyYVuFN1bg?is=AYQDpAI1k5MYgcTo',
       origin + '/results?search_query=shorts', origin + '/shorts/jNQXAC9IVRw',
       origin + '/watch?v=jNQXAC9IVRw']) {
       await page.navigate(url);
@@ -300,6 +320,30 @@ if (liveLayout) {
     await page.send('Runtime.evaluate',{expression:"document.querySelector('#movie_player')?.playVideo?.()",userGesture:true});
     await wait(1500);
     console.log('Playback baseline',await inspect());
+    if (livePlayer) {
+      const nativeState = () => page.evaluate(`(() => {
+        const p = document.querySelector('#movie_player');
+        const button = p.querySelector('.ytp-settings-button');
+        button.click();
+        const row = p.querySelector('.ytp-settings-menu [aria-label="Annotations"][aria-checked]');
+        const annotations = row?.getAttribute('aria-checked');
+        button.click();
+        return {annotations, speed:p.querySelector('video').playbackRate, expanded:button.getAttribute('aria-expanded')};
+      })()`);
+      const before = await nativeState();
+      assert.equal(before.annotations,'true');
+      await popup.evaluate('chrome.storage.local.set({settings:{annotations:true,speed:1.5}})');
+      const enabled = await until(async () => {
+        const state = await nativeState();
+        return state.annotations === 'false' && state.speed === 1.5 ? state : null;
+      },'native Annotations off and playback speed 1.5?');
+      await popup.evaluate('chrome.storage.local.set({settings:{annotations:false}})');
+      const restored = await until(async () => {
+        const state = await nativeState();
+        return state.annotations === 'true' && state.speed === 1 ? state : null;
+      },'restore native annotations and playback speed');
+      console.log({before,enabled,restored});
+    }
     await popup.evaluate('chrome.storage.local.set({settings:{autoQuality:true,maxQuality:144,enforceQuality:true}})');
     await wait(5000);
     console.log('Playback with 144p limit',await inspect());
@@ -441,6 +485,11 @@ if (liveLayout) {
     await until(() => popup.evaluate("!document.querySelector('#channelShorts').disabled"),'Shorts row controls become available');
     await save({enabled:false,homeVideos:4});
     await until(async () => (await firstRow()) === 2,'native grid restored with master off');
+    await save({annotations:true});
+    await until(() => page.evaluate("annotationsOn === false && document.querySelector('.ytp-settings-button').getAttribute('aria-expanded') === 'false'"),'annotations-only setting changes localized native player control');
+    assert(await hidden('legacy-annotation'));
+    await save({annotations:false});
+    await until(() => page.evaluate('annotationsOn === true'),'native annotations restored');
     await save({autoQuality:true,maxQuality:1440,speed:1.5,comments:true});
     await until(() => page.evaluate("quality === 'hd1080' && getComputedStyle(document.querySelector('#comments')).display === 'none'"),'quality and comments');
     assert.equal(await page.evaluate('document.querySelector("video").playbackRate'),1.5);

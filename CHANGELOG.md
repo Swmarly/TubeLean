@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.4
+
+- Turn off the native YouTube Annotations switch when Disable annotations is enabled.
+
 ## 1.1.3
 
 - Use YouTube's native renderer to apply the configured row counts, following the YouTube Row Fixer approach.

@@ -45,6 +45,8 @@
   let volumeApplied;
   let speedApplied;
   let captionsApplied;
+  let annotationsApplied;
+  let annotationPlayer;
   let stableApplied;
   let audioApplied;
   let switchedAutoplay;
@@ -120,6 +122,27 @@
     return false;
   }
 
+  function setAnnotations(target, enabled) {
+    const button = target.querySelector('.ytp-settings-button[aria-expanded]');
+    if (!button) return null;
+    const wasOpen = button.getAttribute('aria-expanded') === 'true';
+    const focus = document.activeElement;
+    if (!wasOpen) button.click();
+    try {
+      // The annotations icon identifies the translated control in current players.
+      const row = target.querySelector('.ytp-settings-menu [role="menuitemcheckbox"][aria-checked]:is([aria-label="Annotations"],:has(path[d^="M9.65 6.00L9.5 6H2.5"]))');
+      if (!row) return null;
+      const previous = row.getAttribute('aria-checked') === 'true';
+      if (previous !== enabled) row.click();
+      return (row.getAttribute('aria-checked') === 'true') === enabled ? previous : null;
+    } finally {
+      if (!wasOpen && button.getAttribute('aria-expanded') === 'true') {
+        button.click();
+        if (focus !== document.activeElement && focus?.isConnected) focus.focus({preventScroll:true});
+      }
+    }
+  }
+
   function apply() {
     if (!settings || !route) return;
     const watch = route.startsWith('watch:');
@@ -127,7 +150,10 @@
     const nextPlayer = document.querySelector(watch ? '#movie_player, #player .html5-video-player' :
       'ytd-channel-video-player-renderer .html5-video-player, ytd-channel-video-player-renderer #c4-player');
     const nextVideo = nextPlayer?.querySelector('video');
-    if (nextPlayer !== player || nextVideo !== video) bind(nextPlayer, nextVideo);
+    if (nextPlayer !== player || nextVideo !== video) {
+      if (player && nextPlayer !== player) annotationsApplied = false;
+      bind(nextPlayer, nextVideo);
+    }
     if (!video) {
       retry();
       return;
@@ -150,6 +176,12 @@
       volumeApplied = true;
     }
     let pending = applyQuality();
+    if (settings.annotations && !annotationsApplied) {
+      const previous = player.classList.contains('ad-showing') ? null : setAnnotations(player,false);
+      annotationsApplied = previous !== null;
+      if (previous) annotationPlayer = player;
+      pending ||= !annotationsApplied;
+    }
     if (settings.noCaptions && !captionsApplied) {
       const modules = call(player, 'getOptions');
       if (Array.isArray(modules) && modules.includes('captions')) {
@@ -280,7 +312,7 @@
       desiredQuality = requestedQuality = undefined;
       qualityOpen = true;
       userQuality = false;
-      volumeApplied = speedApplied = captionsApplied = stableApplied = audioApplied = false;
+      volumeApplied = speedApplied = captionsApplied = annotationsApplied = stableApplied = audioApplied = false;
       initialSpeed = undefined;
       switchedAutoplay = undefined;
       allowPlayback = pausedForRoute = false;
@@ -299,6 +331,11 @@
     if (switchedAutoplay?.isConnected && !next?.noNext && switchedAutoplay.getAttribute('aria-checked') === 'false') {
       switchedAutoplay.click();
       switchedAutoplay = undefined;
+    }
+    if (!next?.annotations && annotationPlayer) {
+      const target = annotationPlayer.isConnected ? annotationPlayer : document.querySelector('#movie_player');
+      if (target) setAnnotations(target,true);
+      annotationPlayer = undefined;
     }
     if (video && speedApplied && old?.speed && !next?.speed) {
       if (video.defaultPlaybackRate === old.speed) video.defaultPlaybackRate = initialSpeed;
@@ -322,6 +359,7 @@
     if (old?.speed !== next.speed) speedApplied = false;
     if (old?.volume !== next.volume || old?.rememberVolume !== next.rememberVolume) volumeApplied = false;
     if (old?.noCaptions !== next.noCaptions) captionsApplied = false;
+    if (old?.annotations !== next.annotations) annotationsApplied = false;
     if (old?.originalAudio !== next.originalAudio) audioApplied = false;
     if (old?.noStable !== next.noStable) stableApplied = false;
     if (old?.noAutoplay !== next.noAutoplay || old?.noTrailers !== next.noTrailers) {
